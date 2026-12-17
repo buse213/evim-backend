@@ -1,0 +1,17 @@
+name: evim   # klasör değişse de aynı veritabanı kullanılsın
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: evim-db
+    environment:
+      POSTGRES_USER: evim
+      POSTGRES_PASSWORD: evim_dev   # sadece yerel geliştirme için
+      POSTGRES_DB: evim
+    ports:
+      - "127.0.0.1:5433:5432"       # sadece kendi bilgisayarından erişilir
+    volumes:
+      - evim-data:/var/lib/postgresql/data
+
+volumes:
+  evim-data:

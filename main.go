@@ -1,0 +1,41 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+)
+
+func main() {
+	db, err := connectDB(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	log.Println("Veritabanına bağlandı")
+
+	s := &Server{db: db}
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := db.Ping(r.Context()); err != nil {
+			http.Error(w, "veritabanına ulaşılamıyor", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, "evim API ve veritabanı çalışıyor")
+	})
+	mux.HandleFunc("POST /auth/register", s.register)
+	mux.HandleFunc("POST /auth/login", s.login)
+	mux.HandleFunc("GET /me", s.requireAuth(s.me))
+
+	mux.HandleFunc("POST /homes", s.requireAuth(s.createHome))
+	mux.HandleFunc("GET /homes", s.requireAuth(s.listHomes))
+	mux.HandleFunc("POST /homes/join", s.requireAuth(s.joinHome))
+	mux.HandleFunc("GET /homes/{id}/members", s.requireAuth(s.listMembers))
+
+	log.Println("Sunucu: http://localhost:8080")
+	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
+		log.Println(err)
+	}
+}
