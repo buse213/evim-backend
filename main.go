@@ -34,6 +34,11 @@ func main() {
 	mux.HandleFunc("POST /homes/join", s.requireAuth(s.joinHome))
 	mux.HandleFunc("GET /homes/{id}/members", s.requireAuth(s.listMembers))
 
+	mux.HandleFunc("GET /homes/{id}/items", s.requireMember(s.listItems))
+	mux.HandleFunc("POST /homes/{id}/items", s.requireMember(s.addItem))
+	mux.HandleFunc("PATCH /homes/{id}/items/{itemID}", s.requireMember(s.updateItem))
+	mux.HandleFunc("DELETE /homes/{id}/items/{itemID}", s.requireMember(s.deleteItem))
+
 	log.Println("Sunucu: http://localhost:8080")
 	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
 		log.Println(err)

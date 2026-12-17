@@ -26,3 +26,15 @@ CREATE TABLE IF NOT EXISTS sessions (
     user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS shopping_items (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    done       BOOLEAN NOT NULL DEFAULT false,
+    added_by   UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS shopping_items_home_idx ON shopping_items (home_id);
