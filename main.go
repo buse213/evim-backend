@@ -38,6 +38,13 @@ func main() {
 	mux.HandleFunc("POST /homes/{id}/items", s.requireMember(notifyAfter(s.addItem)))
 	mux.HandleFunc("PATCH /homes/{id}/items/{itemID}", s.requireMember(notifyAfter(s.updateItem)))
 	mux.HandleFunc("DELETE /homes/{id}/items/{itemID}", s.requireMember(notifyAfter(s.deleteItem)))
+
+	mux.HandleFunc("GET /homes/{id}/receipts", s.requireMember(s.listReceipts))
+	mux.HandleFunc("POST /homes/{id}/receipts", s.requireMember(notifyAfter(s.addReceipt)))
+	mux.HandleFunc("DELETE /homes/{id}/receipts/{receiptID}", s.requireMember(notifyAfter(s.deleteReceipt)))
+	mux.HandleFunc("PUT /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.putPhoto))
+	mux.HandleFunc("GET /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.getPhoto))
+
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
 	log.Println("Sunucu: http://localhost:8080")

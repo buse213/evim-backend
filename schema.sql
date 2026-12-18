@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TIMESTAMPTZ NOT NULL
 );
 
-
 CREATE TABLE IF NOT EXISTS shopping_items (
     id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
@@ -38,3 +37,24 @@ CREATE TABLE IF NOT EXISTS shopping_items (
 );
 
 CREATE INDEX IF NOT EXISTS shopping_items_home_idx ON shopping_items (home_id);
+
+CREATE TABLE IF NOT EXISTS receipts (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id         UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    created_by      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product         TEXT NOT NULL,
+    store           TEXT NOT NULL DEFAULT '',
+    amount_kurus    BIGINT CHECK (amount_kurus >= 0),
+    purchase_date   DATE NOT NULL,
+    warranty_months INT NOT NULL CHECK (warranty_months BETWEEN 0 AND 120),
+    is_private      BOOLEAN NOT NULL DEFAULT false,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS receipts_home_idx ON receipts (home_id);
+
+CREATE TABLE IF NOT EXISTS receipt_photos (
+    receipt_id   UUID PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE,
+    content_type TEXT NOT NULL,
+    data         BYTEA NOT NULL
+);
