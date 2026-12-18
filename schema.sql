@@ -58,3 +58,21 @@ CREATE TABLE IF NOT EXISTS receipt_photos (
     content_type TEXT NOT NULL,
     data         BYTEA NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS products (
+    home_id UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    barcode TEXT NOT NULL,
+    name    TEXT NOT NULL,
+    PRIMARY KEY (home_id, barcode)
+);
+
+CREATE TABLE IF NOT EXISTS pantry_items (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    expires_on DATE,
+    added_by   UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS pantry_items_home_idx ON pantry_items (home_id);

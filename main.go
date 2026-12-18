@@ -45,6 +45,11 @@ func main() {
 	mux.HandleFunc("PUT /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.putPhoto))
 	mux.HandleFunc("GET /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.getPhoto))
 
+	mux.HandleFunc("GET /homes/{id}/pantry", s.requireMember(s.listPantry))
+	mux.HandleFunc("POST /homes/{id}/pantry", s.requireMember(notifyAfter(s.addPantryItem)))
+	mux.HandleFunc("POST /homes/{id}/pantry/{itemID}/finish", s.requireMember(notifyAfter(s.finishPantryItem)))
+	mux.HandleFunc("GET /homes/{id}/products/{barcode}", s.requireMember(s.getProduct))
+
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
 	log.Println("Sunucu: http://localhost:8080")
