@@ -108,3 +108,18 @@ CREATE TABLE IF NOT EXISTS settlements (
 );
 
 CREATE INDEX IF NOT EXISTS settlements_home_idx ON settlements (home_id);
+
+CREATE TABLE IF NOT EXISTS bills (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id       UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    amount_kurus  BIGINT CHECK (amount_kurus > 0),
+    period_months INT NOT NULL CHECK (period_months IN (1, 12)),
+    due_day       INT NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+    next_due      DATE NOT NULL,
+    created_by    UUID NOT NULL REFERENCES users(id),
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS bills_home_idx ON bills (home_id);
