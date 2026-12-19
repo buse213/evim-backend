@@ -42,7 +42,7 @@ func main() {
 	mux.HandleFunc("GET /homes/{id}/receipts", s.requireMember(s.listReceipts))
 	mux.HandleFunc("POST /homes/{id}/receipts", s.requireMember(notifyAfter(s.addReceipt)))
 	mux.HandleFunc("DELETE /homes/{id}/receipts/{receiptID}", s.requireMember(notifyAfter(s.deleteReceipt)))
-	mux.HandleFunc("PUT /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.putPhoto))
+	mux.HandleFunc("PUT /homes/{id}/receipts/{receiptID}/photo", s.requireMember(notifyAfter(s.putPhoto)))
 	mux.HandleFunc("GET /homes/{id}/receipts/{receiptID}/photo", s.requireMember(s.getPhoto))
 
 	mux.HandleFunc("GET /homes/{id}/pantry", s.requireMember(s.listPantry))
