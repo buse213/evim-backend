@@ -76,3 +76,35 @@ CREATE TABLE IF NOT EXISTS pantry_items (
 );
 
 CREATE INDEX IF NOT EXISTS pantry_items_home_idx ON pantry_items (home_id);
+
+CREATE TABLE IF NOT EXISTS expenses (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id      UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    title        TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    amount_kurus BIGINT NOT NULL CHECK (amount_kurus > 0),
+    paid_by      UUID NOT NULL REFERENCES users(id),
+    created_by   UUID NOT NULL REFERENCES users(id),
+    spent_on     DATE NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS expenses_home_idx ON expenses (home_id);
+
+CREATE TABLE IF NOT EXISTS expense_shares (
+    expense_id  UUID NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+    user_id     UUID NOT NULL REFERENCES users(id),
+    share_kurus BIGINT NOT NULL CHECK (share_kurus >= 0),
+    PRIMARY KEY (expense_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS settlements (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id      UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    from_user    UUID NOT NULL REFERENCES users(id),
+    to_user      UUID NOT NULL REFERENCES users(id),
+    amount_kurus BIGINT NOT NULL CHECK (amount_kurus > 0),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS settlements_home_idx ON settlements (home_id);

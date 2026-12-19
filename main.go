@@ -54,6 +54,12 @@ func main() {
 	mux.HandleFunc("POST /homes/{id}/pantry/{itemID}/finish", s.requireMember(notifyAfter(s.finishPantryItem)))
 	mux.HandleFunc("GET /homes/{id}/products/{barcode}", s.requireMember(s.getProduct))
 
+	mux.HandleFunc("GET /homes/{id}/expenses", s.requireMember(s.listExpenses))
+	mux.HandleFunc("POST /homes/{id}/expenses", s.requireMember(notifyAfter(s.addExpense)))
+	mux.HandleFunc("DELETE /homes/{id}/expenses/{expenseID}", s.requireMember(notifyAfter(s.deleteExpense)))
+	mux.HandleFunc("GET /homes/{id}/balances", s.requireMember(s.getBalances))
+	mux.HandleFunc("POST /homes/{id}/settlements", s.requireMember(notifyAfter(s.addSettlement)))
+
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
 	server := &http.Server{
