@@ -89,13 +89,23 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+	if len(in.Email) > 254 { // Bir e-posta bundan uzun olamaz.
+		writeError(w, http.StatusUnauthorized, "e-posta veya şifre hatalı")
+		return
+	}
+
+	// Aynı hesaba 15 dakikada en fazla 5 hatalı deneme.
+	attempts := "login:email:" + in.Email
+	if !allow(w, attempts, 5, 15*time.Minute) {
+		return
+	}
 
 	var user User
 	hash := string(dummyHash)
 	err := s.db.QueryRow(r.Context(),
 		`SELECT id, name, email, password_hash FROM users WHERE email = $1`,
-		strings.ToLower(strings.TrimSpace(in.Email))).
-		Scan(&user.ID, &user.Name, &user.Email, &hash)
+		in.Email).Scan(&user.ID, &user.Name, &user.Email, &hash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		serverError(w, err)
 		return
@@ -106,6 +116,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "e-posta veya şifre hatalı")
 		return
 	}
+	limiter.reset(attempts)
 	s.startSession(w, r, http.StatusOK, user)
 }
 

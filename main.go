@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 )
 
 func main() {
@@ -16,6 +17,8 @@ func main() {
 	log.Println("Veritabanına bağlandı")
 
 	s := &Server{db: db}
+	go s.cleanupLoop(context.Background())
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -25,13 +28,14 @@ func main() {
 		}
 		fmt.Fprintln(w, "evim API ve veritabanı çalışıyor")
 	})
-	mux.HandleFunc("POST /auth/register", s.register)
-	mux.HandleFunc("POST /auth/login", s.login)
+	mux.HandleFunc("POST /auth/register", limitIP("register", 10, time.Hour, s.register))
+	mux.HandleFunc("POST /auth/login", limitIP("login", 50, 15*time.Minute, s.login))
+	mux.HandleFunc("POST /auth/logout", s.requireAuth(s.logout))
 	mux.HandleFunc("GET /me", s.requireAuth(s.me))
 
 	mux.HandleFunc("POST /homes", s.requireAuth(s.createHome))
 	mux.HandleFunc("GET /homes", s.requireAuth(s.listHomes))
-	mux.HandleFunc("POST /homes/join", s.requireAuth(s.joinHome))
+	mux.HandleFunc("POST /homes/join", s.requireAuth(limitUser("join", 10, 15*time.Minute, s.joinHome)))
 	mux.HandleFunc("GET /homes/{id}/members", s.requireAuth(s.listMembers))
 
 	mux.HandleFunc("GET /homes/{id}/items", s.requireMember(s.listItems))
@@ -52,8 +56,16 @@ func main() {
 
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
+	server := &http.Server{
+		Addr:              "127.0.0.1:8080",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 	log.Println("Sunucu: http://localhost:8080")
-	if err := http.ListenAndServe("127.0.0.1:8080", mux); err != nil {
+	if err := server.ListenAndServe(); err != nil {
 		log.Println(err)
 	}
 }
