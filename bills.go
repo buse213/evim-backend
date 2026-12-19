@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -12,13 +13,24 @@ import (
 )
 
 type Bill struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Category     string `json:"category"`
-	AmountKurus  *int64 `json:"amount_kurus"` // Her ay değişiyorsa boş.
-	PeriodMonths int    `json:"period_months"`
-	NextDue      string `json:"next_due"`
-	IsMine       bool   `json:"is_mine"`
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Category     string   `json:"category"`
+	AmountKurus  *int64   `json:"amount_kurus"` // Her ay değişiyorsa boş.
+	PeriodMonths int      `json:"period_months"`
+	NextDue      string   `json:"next_due"`
+	SharedWith   []string `json:"shared_with"` // Boşsa evdeki herkes.
+	IsMine       bool     `json:"is_mine"`
+}
+
+// Evdeki herkesin kimliği.
+func memberIDs(ctx context.Context, db querier, homeID string) ([]string, error) {
+	rows, err := db.Query(ctx,
+		`SELECT user_id::text FROM home_members WHERE home_id = $1 ORDER BY user_id`, homeID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Sonraki ödeme günü. Ayın 31'i seçildiyse şubatta 28'ine (ya da 29'una) iner,
@@ -32,8 +44,10 @@ func nextDue(current time.Time, dueDay, months int) time.Time {
 // GET /homes/{id}/bills
 func (s *Server) listBills(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(),
-		`SELECT id, title, category, amount_kurus, period_months, next_due::text, created_by = $2
-		 FROM bills WHERE home_id = $1 ORDER BY next_due, created_at`,
+		`SELECT b.id, b.title, b.category, b.amount_kurus, b.period_months, b.next_due::text,
+		     ARRAY(SELECT u.name FROM users u WHERE u.id = ANY(b.participants) ORDER BY u.name),
+		     b.created_by = $2
+		 FROM bills b WHERE b.home_id = $1 ORDER BY b.next_due, b.created_at`,
 		r.PathValue("id"), currentUser(r).ID)
 	if err != nil {
 		serverError(w, err)
@@ -50,11 +64,12 @@ func (s *Server) listBills(w http.ResponseWriter, r *http.Request) {
 // POST /homes/{id}/bills
 func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title        string `json:"title"`
-		Category     string `json:"category"`
-		AmountKurus  *int64 `json:"amount_kurus"`
-		PeriodMonths int    `json:"period_months"`
-		NextDue      string `json:"next_due"`
+		Title        string   `json:"title"`
+		Category     string   `json:"category"`
+		AmountKurus  *int64   `json:"amount_kurus"`
+		PeriodMonths int      `json:"period_months"`
+		NextDue      string   `json:"next_due"`
+		Participants []string `json:"participants"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -80,12 +95,30 @@ func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	members, err := memberIDs(r.Context(), s.db, r.PathValue("id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	participants := []string{}
+	for _, member := range members { // Aynı kişi iki kez yazılsa da bir kez sayılır.
+		if slices.Contains(in.Participants, member) {
+			participants = append(participants, member)
+		}
+	}
+	for _, person := range in.Participants {
+		if !slices.Contains(members, person) {
+			writeError(w, http.StatusBadRequest, "seçilen kişi bu evde değil")
+			return
+		}
+	}
+
 	var id string
-	err := s.db.QueryRow(r.Context(),
-		`INSERT INTO bills (home_id, title, category, amount_kurus, period_months, due_day, next_due, created_by)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+	err = s.db.QueryRow(r.Context(),
+		`INSERT INTO bills (home_id, title, category, amount_kurus, period_months, due_day, next_due, created_by, participants)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[]::uuid[]) RETURNING id`,
 		r.PathValue("id"), in.Title, in.Category, in.AmountKurus, in.PeriodMonths,
-		due.Day(), due, currentUser(r).ID).Scan(&id)
+		due.Day(), due, currentUser(r).ID, participants).Scan(&id)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -110,7 +143,7 @@ func (s *Server) deleteBill(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /homes/{id}/bills/{billID}/pay
-// Faturayı ödeyen kişi olarak masraf ekler, evdekilere eşit böler
+// Faturayı ödeyen kişi olarak masraf ekler, bölüşenlere eşit böler
 // ve sıradaki ödeme gününe geçer.
 func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 	var in struct {
@@ -136,11 +169,12 @@ func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 	var id, title, category string
 	var period, dueDay int
 	var due time.Time
+	var participants []string
 	err = tx.QueryRow(r.Context(),
-		`SELECT id, title, category, period_months, due_day, next_due
+		`SELECT id, title, category, period_months, due_day, next_due, participants::text[]
 		 FROM bills WHERE home_id = $1 AND id::text = $2 FOR UPDATE`,
 		r.PathValue("id"), r.PathValue("billID")).
-		Scan(&id, &title, &category, &period, &dueDay, &due)
+		Scan(&id, &title, &category, &period, &dueDay, &due, &participants)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "ödeme bulunamadı")
 		return
@@ -154,17 +188,12 @@ func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rows, err := tx.Query(r.Context(),
-		`SELECT user_id::text FROM home_members WHERE home_id = $1 ORDER BY user_id`,
-		r.PathValue("id"))
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	members, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		serverError(w, err)
-		return
+	if len(participants) == 0 { // Seçim yoksa herkes bölüşür.
+		participants, err = memberIDs(r.Context(), tx, r.PathValue("id"))
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 
 	me := currentUser(r).ID
@@ -177,10 +206,10 @@ func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	for i, share := range splitEqually(in.AmountKurus, len(members)) {
+	for i, share := range splitEqually(in.AmountKurus, len(participants)) {
 		_, err = tx.Exec(r.Context(),
 			`INSERT INTO expense_shares (expense_id, user_id, share_kurus) VALUES ($1, $2, $3)`,
-			expenseID, members[i], share)
+			expenseID, participants[i], share)
 		if err != nil {
 			serverError(w, err)
 			return

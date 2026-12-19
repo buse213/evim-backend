@@ -123,3 +123,6 @@ CREATE TABLE IF NOT EXISTS bills (
 );
 
 CREATE INDEX IF NOT EXISTS bills_home_idx ON bills (home_id);
+
+-- Ödemeyi kimler bölüşüyor? Boşsa evdeki herkes.
+ALTER TABLE bills ADD COLUMN IF NOT EXISTS participants UUID[] NOT NULL DEFAULT '{}';
