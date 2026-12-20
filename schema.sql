@@ -126,3 +126,24 @@ CREATE INDEX IF NOT EXISTS bills_home_idx ON bills (home_id);
 
 -- Ödemeyi kimler bölüşüyor? Boşsa evdeki herkes.
 ALTER TABLE bills ADD COLUMN IF NOT EXISTS participants UUID[] NOT NULL DEFAULT '{}';
+
+-- Ev ağını tarayan program. Her evin en fazla bir tarayıcısı olur.
+CREATE TABLE IF NOT EXISTS scanners (
+    home_id     UUID PRIMARY KEY REFERENCES homes(id) ON DELETE CASCADE,
+    token_hash  BYTEA NOT NULL UNIQUE,
+    last_report TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    mac        TEXT NOT NULL,
+    ip         TEXT NOT NULL,
+    hostname   TEXT NOT NULL,
+    vendor     TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    random_mac BOOLEAN NOT NULL,
+    label      TEXT NOT NULL DEFAULT '',
+    known      BOOLEAN NOT NULL DEFAULT false,
+    last_seen  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (home_id, mac)
+);

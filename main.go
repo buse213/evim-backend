@@ -65,6 +65,13 @@ func main() {
 	mux.HandleFunc("DELETE /homes/{id}/bills/{billID}", s.requireMember(notifyAfter(s.deleteBill)))
 	mux.HandleFunc("POST /homes/{id}/bills/{billID}/pay", s.requireMember(notifyAfter(s.payBill)))
 
+	mux.HandleFunc("GET /homes/{id}/devices", s.requireMember(s.listDevices))
+	mux.HandleFunc("PATCH /homes/{id}/devices/{mac}", s.requireMember(notifyAfter(s.nameDevice)))
+	mux.HandleFunc("DELETE /homes/{id}/devices/{mac}", s.requireMember(notifyAfter(s.forgetDevice)))
+	mux.HandleFunc("POST /homes/{id}/scanner/code", s.requireMember(s.createPairingCode))
+	mux.HandleFunc("POST /scanner/pair", limitIP("pair", 10, 15*time.Minute, s.pairScanner))
+	mux.HandleFunc("POST /scanner/report", s.reportDevices)
+
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
 	server := &http.Server{

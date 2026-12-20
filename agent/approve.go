@@ -12,28 +12,37 @@ import (
 	"strings"
 )
 
-// Onaylanan ağların listesi: kullanıcının kendi ayar klasöründe durur,
-// projeye ve GitHub'a girmez.
-func approvalsPath() (string, error) {
+// Ayarlar kullanıcının kendi klasöründe durur, projeye ve GitHub'a girmez.
+func configPath(name string) (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "evim", "aglar.json"), nil
+	return filepath.Join(dir, "evim", name), nil
+}
+
+// Onaylanan ağların listesini okur.
+func loadApproved(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var known []string
+	if err := json.Unmarshal(data, &known); err != nil {
+		return nil, fmt.Errorf("%s bozuk: %w", path, err)
+	}
+	return known, nil
 }
 
 // Bu ağ daha önce onaylandı mı? Onaylanmadıysa sorar ve cevabı hatırlar.
 // Ağı modemin MAC adresinden tanır: IP aralığı başka ağlarla aynı olabilir.
 func approved(network Network, path string, input io.Reader) (bool, error) {
-	var known []string
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	known, err := loadApproved(path)
+	if err != nil {
 		return false, err
-	}
-	if err == nil {
-		if err := json.Unmarshal(data, &known); err != nil {
-			return false, fmt.Errorf("%s bozuk: %w", path, err)
-		}
 	}
 	if slices.Contains(known, network.GatewayMAC) {
 		return true, nil
@@ -47,7 +56,7 @@ func approved(network Network, path string, input io.Reader) (bool, error) {
 		return false, nil
 	}
 
-	data, err = json.MarshalIndent(append(known, network.GatewayMAC), "", "  ")
+	data, err := json.MarshalIndent(append(known, network.GatewayMAC), "", "  ")
 	if err != nil {
 		return false, err
 	}

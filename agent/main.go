@@ -1,4 +1,8 @@
 // Ev ağındaki cihazları bulur. Sadece kendi ağında kullan.
+//
+//	go run ./agent              ağı bir kez tarar, ekrana yazar
+//	go run ./agent bagla KOD    bu bilgisayarı uygulamadaki eve bağlar
+//	go run ./agent izle         düzenli tarar, uygulamaya gönderir
 package main
 
 import (
@@ -6,23 +10,40 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
 	"time"
 )
 
 func main() {
 	log.SetFlags(0)
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	var err error
+	args := os.Args[1:]
+	switch {
+	case len(args) == 0:
+		err = printDevices(ctx)
+	case len(args) == 2 && args[0] == "bagla":
+		if err = pair(ctx, args[1]); err == nil {
+			fmt.Println("Bağlandı! Şimdi: go run ./agent izle")
+		}
+	case len(args) == 1 && args[0] == "izle":
+		err = watch(ctx)
+	default:
+		fmt.Println("Kullanım: go run ./agent [bagla KOD | izle]")
+	}
+	if err != nil {
 		log.Fatal("HATA: ", err)
 	}
 }
 
-func run() error {
-	ctx := context.Background()
+func printDevices(ctx context.Context) error {
 	network, err := localNetwork(ctx)
 	if err != nil {
 		return err
 	}
-	path, err := approvalsPath()
+	path, err := configPath("aglar.json")
 	if err != nil {
 		return err
 	}
