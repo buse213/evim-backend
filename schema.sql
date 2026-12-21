@@ -147,3 +147,25 @@ CREATE TABLE IF NOT EXISTS devices (
     last_seen  TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (home_id, mac)
 );
+-- Ev işleri. Sıra, işi en uzun süredir yapmamış kişiye geçer.
+CREATE TABLE IF NOT EXISTS chores (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    every_days INT NOT NULL CHECK (every_days BETWEEN 1 AND 365),
+    rotation   UUID[] NOT NULL,
+    next_due   DATE NOT NULL,
+    created_by UUID NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chores_home_idx ON chores (home_id);
+
+CREATE TABLE IF NOT EXISTS chore_log (
+    id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    chore_id UUID NOT NULL REFERENCES chores(id) ON DELETE CASCADE,
+    done_by  UUID NOT NULL REFERENCES users(id),
+    done_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chore_log_chore_idx ON chore_log (chore_id, done_at);

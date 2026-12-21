@@ -120,6 +120,10 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request, userID str
 		`DELETE FROM bills WHERE home_id = $1 AND participants = ARRAY[$2::uuid]`,
 		`UPDATE bills SET participants = array_remove(participants, $2::uuid)
 		 WHERE home_id = $1 AND $2::uuid = ANY(participants)`,
+		// Ev işlerinin sırasından çıkarılır. Sırada tek oysa iş silinir.
+		`DELETE FROM chores WHERE home_id = $1 AND rotation = ARRAY[$2::uuid]`,
+		`UPDATE chores SET rotation = array_remove(rotation, $2::uuid)
+		 WHERE home_id = $1 AND $2::uuid = ANY(rotation)`,
 		`DELETE FROM home_members WHERE home_id = $1 AND user_id::text = $2`,
 	}
 	for _, step := range steps {

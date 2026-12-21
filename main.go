@@ -75,6 +75,12 @@ func main() {
 	mux.HandleFunc("DELETE /homes/{id}/bills/{billID}", s.requireMember(notifyAfter(s.deleteBill)))
 	mux.HandleFunc("POST /homes/{id}/bills/{billID}/pay", s.requireMember(notifyAfter(s.payBill)))
 
+	mux.HandleFunc("GET /homes/{id}/chores", s.requireMember(s.listChores))
+	mux.HandleFunc("POST /homes/{id}/chores", s.requireMember(notifyAfter(s.addChore)))
+	mux.HandleFunc("PUT /homes/{id}/chores/{choreID}", s.requireMember(notifyAfter(s.updateChore)))
+	mux.HandleFunc("DELETE /homes/{id}/chores/{choreID}", s.requireMember(notifyAfter(s.deleteChore)))
+	mux.HandleFunc("POST /homes/{id}/chores/{choreID}/done", s.requireMember(notifyAfter(s.doneChore)))
+
 	mux.HandleFunc("GET /homes/{id}/devices", s.requireMember(s.listDevices))
 	mux.HandleFunc("PATCH /homes/{id}/devices/{mac}", s.requireMember(notifyAfter(s.nameDevice)))
 	mux.HandleFunc("DELETE /homes/{id}/devices/{mac}", s.requireMember(notifyAfter(s.forgetDevice)))
