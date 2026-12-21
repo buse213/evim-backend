@@ -37,6 +37,9 @@ func main() {
 	mux.HandleFunc("GET /homes", s.requireAuth(s.listHomes))
 	mux.HandleFunc("POST /homes/join", s.requireAuth(limitUser("join", 10, 15*time.Minute, s.joinHome)))
 	mux.HandleFunc("GET /homes/{id}/members", s.requireAuth(s.listMembers))
+	mux.HandleFunc("POST /homes/{id}/leave", s.requireMember(s.leaveHome))
+	mux.HandleFunc("DELETE /homes/{id}/members/{userID}", s.requireMember(s.kickMember))
+	mux.HandleFunc("POST /homes/{id}/invite-code", s.requireMember(s.renewInviteCode))
 
 	mux.HandleFunc("GET /homes/{id}/items", s.requireMember(s.listItems))
 	mux.HandleFunc("POST /homes/{id}/items", s.requireMember(notifyAfter(s.addItem)))

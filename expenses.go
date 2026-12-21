@@ -122,6 +122,12 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// Bu sırada biri evden çıkarılamasın.
+	if err := lockHome(r.Context(), tx, r.PathValue("id"), false); err != nil {
+		serverError(w, err)
+		return
+	}
+
 	// Ödeyen ve bölüşen herkes bu evin üyesi olmalı.
 	rows, err := tx.Query(r.Context(),
 		`SELECT user_id::text FROM home_members WHERE home_id = $1`, r.PathValue("id"))

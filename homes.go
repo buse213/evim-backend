@@ -22,6 +22,7 @@ type Member struct {
 	Name     string    `json:"name"`
 	Role     string    `json:"role"`
 	JoinedAt time.Time `json:"joined_at"`
+	IsMe     bool      `json:"is_me"`
 }
 
 // POST /homes
@@ -145,9 +146,9 @@ func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := s.db.Query(r.Context(),
-		`SELECT u.id, u.name, m.role, m.joined_at
+		`SELECT u.id, u.name, m.role, m.joined_at, u.id = $2
 		 FROM home_members m JOIN users u ON u.id = m.user_id
-		 WHERE m.home_id = $1 ORDER BY m.joined_at`, homeID)
+		 WHERE m.home_id = $1 ORDER BY m.joined_at`, homeID, currentUser(r).ID)
 	if err != nil {
 		serverError(w, err)
 		return

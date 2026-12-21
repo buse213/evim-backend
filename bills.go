@@ -165,6 +165,12 @@ func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	// Bu sırada biri evden çıkarılamasın.
+	if err := lockHome(r.Context(), tx, r.PathValue("id"), false); err != nil {
+		serverError(w, err)
+		return
+	}
+
 	// FOR UPDATE: aynı faturayı iki kişi aynı anda öderse ikincisi bekler.
 	var id, title, category string
 	var period, dueDay int
