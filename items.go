@@ -80,25 +80,35 @@ func (s *Server) addItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // PATCH /homes/{id}/items/{itemID}
+// Alındı işareti, adı ya da ikisi birden değişebilir.
 func (s *Server) updateItem(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Done *bool `json:"done"`
+		Done *bool   `json:"done"`
+		Name *string `json:"name"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Done == nil {
-		writeError(w, http.StatusBadRequest, "done alanı gerekli")
+	if in.Done == nil && in.Name == nil {
+		writeError(w, http.StatusBadRequest, "değişecek bir şey yok")
 		return
+	}
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" || utf8.RuneCountInString(name) > 100 {
+			writeError(w, http.StatusBadRequest, "ürün adı 1 ile 100 karakter arasında olmalı")
+			return
+		}
+		in.Name = &name
 	}
 
 	var item Item
 	err := s.db.QueryRow(r.Context(),
-		`UPDATE shopping_items i SET done = $1
+		`UPDATE shopping_items i SET done = COALESCE($1, i.done), name = COALESCE($4, i.name)
 		 WHERE i.home_id = $2 AND i.id::text = $3
 		 RETURNING i.id, i.name, i.done,
 		     COALESCE((SELECT u.name FROM users u WHERE u.id = i.added_by), '')`,
-		*in.Done, r.PathValue("id"), r.PathValue("itemID")).
+		in.Done, r.PathValue("id"), r.PathValue("itemID"), in.Name).
 		Scan(&item.ID, &item.Name, &item.Done, &item.AddedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "ürün bulunamadı")
@@ -109,6 +119,17 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
+}
+
+// POST /homes/{id}/items/clear-done (alınanları listeden kaldırır)
+func (s *Server) clearDoneItems(w http.ResponseWriter, r *http.Request) {
+	tag, err := s.db.Exec(r.Context(),
+		`DELETE FROM shopping_items WHERE home_id = $1 AND done`, r.PathValue("id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"removed": tag.RowsAffected()})
 }
 
 // DELETE /homes/{id}/items/{itemID}

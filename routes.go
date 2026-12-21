@@ -35,6 +35,7 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /homes/{id}/items", s.requireMember(s.listItems))
 	mux.HandleFunc("POST /homes/{id}/items", s.requireMember(notifyAfter(s.addItem)))
+	mux.HandleFunc("POST /homes/{id}/items/clear-done", s.requireMember(notifyAfter(s.clearDoneItems)))
 	mux.HandleFunc("PATCH /homes/{id}/items/{itemID}", s.requireMember(notifyAfter(s.updateItem)))
 	mux.HandleFunc("DELETE /homes/{id}/items/{itemID}", s.requireMember(notifyAfter(s.deleteItem)))
 

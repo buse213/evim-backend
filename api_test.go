@@ -475,3 +475,52 @@ func TestProfile(t *testing.T) {
 		t.Fatalf("kimlik silinmeliydi: %q %q", name, email)
 	}
 }
+
+func TestShoppingToExpense(t *testing.T) {
+	buse, ayse := newUser(t, "Buse"), newUser(t, "Ayşe")
+	home := newHome(buse, ayse)
+	base := "/homes/" + home
+
+	var sut, ekmek, peynir Item
+	buse.must("POST", base+"/items", map[string]string{"name": "Süt"}, http.StatusCreated, &sut)
+	buse.must("POST", base+"/items", map[string]string{"name": "Ekmek"}, http.StatusCreated, &ekmek)
+	ayse.must("POST", base+"/items", map[string]string{"name": "Peynir"}, http.StatusCreated, &peynir)
+
+	// Ad düzeltilir, alındı işareti değişmez.
+	var renamed Item
+	ayse.must("PATCH", base+"/items/"+sut.ID, map[string]string{"name": " Laktozsuz süt "}, http.StatusOK, &renamed)
+	if renamed.Name != "Laktozsuz süt" || renamed.Done {
+		t.Fatalf("ad düzeltilmeliydi: %+v", renamed)
+	}
+	ayse.fails("PATCH", base+"/items/"+sut.ID, map[string]string{"name": " "}, http.StatusBadRequest, "ürün adı")
+
+	for _, item := range []Item{sut, ekmek} {
+		buse.must("PATCH", base+"/items/"+item.ID, map[string]bool{"done": true}, http.StatusOK)
+	}
+
+	// Masraf geçersizse (tutar yok) ürünler listede kalır.
+	bad := expense("Market", 0, buse, buse, ayse)
+	bad["shopping_items"] = []string{sut.ID, ekmek.ID, peynir.ID}
+	buse.fails("POST", base+"/expenses", bad, http.StatusBadRequest, "tutar")
+
+	// Masrafla birlikte sadece alınanlar kalkar, alınmayan peynir kalır.
+	good := expense("Market: süt, ekmek", 5000, buse, buse, ayse)
+	good["shopping_items"] = []string{sut.ID, ekmek.ID, peynir.ID}
+	buse.must("POST", base+"/expenses", good, http.StatusCreated)
+	var items []Item
+	buse.must("GET", base+"/items", nil, http.StatusOK, &items)
+	if len(items) != 1 || items[0].Name != "Peynir" {
+		t.Fatalf("sadece peynir kalmalıydı: %+v", items)
+	}
+	if got := balances(buse, home); got["Ayşe"] != -2500 {
+		t.Fatalf("Ayşe 25 TL borçlu olmalıydı: %v", got)
+	}
+
+	// Masraf eklemeden kaldırmak.
+	ayse.must("PATCH", base+"/items/"+peynir.ID, map[string]bool{"done": true}, http.StatusOK)
+	ayse.must("POST", base+"/items/clear-done", nil, http.StatusOK)
+	buse.must("GET", base+"/items", nil, http.StatusOK, &items)
+	if len(items) != 0 {
+		t.Fatalf("liste boşalmalıydı: %+v", items)
+	}
+}

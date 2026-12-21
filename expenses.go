@@ -38,7 +38,9 @@ type expenseInput struct {
 	SpentOn      string   `json:"spent_on"`
 	PaidBy       string   `json:"paid_by"`
 	Participants []string `json:"participants"`
-	date         time.Time
+	// Alışveriş listesinden geliyorsa, masrafla birlikte listeden kalkacak ürünler.
+	ShoppingItems []string `json:"shopping_items"`
+	date          time.Time
 }
 
 // pgx.Tx ve pgxpool.Pool'un ortak kısmı.
@@ -203,6 +205,16 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 	if err := saveShares(r, tx, id, in); err != nil {
 		serverError(w, err)
 		return
+	}
+	// Aynı işlemde: masraf eklenemezse ürünler de listede kalır.
+	if len(in.ShoppingItems) > 0 {
+		_, err = tx.Exec(r.Context(),
+			`DELETE FROM shopping_items WHERE home_id = $1 AND done AND id::text = ANY($2)`,
+			r.PathValue("id"), in.ShoppingItems)
+		if err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		serverError(w, err)
