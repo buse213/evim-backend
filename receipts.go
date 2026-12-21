@@ -54,23 +54,27 @@ func (s *Server) listReceipts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, receipts)
 }
 
-// POST /homes/{id}/receipts
-func (s *Server) addReceipt(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Product        string `json:"product"`
-		Store          string `json:"store"`
-		AmountKurus    *int64 `json:"amount_kurus"`
-		PurchaseDate   string `json:"purchase_date"`
-		WarrantyMonths int    `json:"warranty_months"`
-		IsPrivate      bool   `json:"is_private"`
-	}
+type receiptInput struct {
+	Product        string `json:"product"`
+	Store          string `json:"store"`
+	AmountKurus    *int64 `json:"amount_kurus"`
+	PurchaseDate   string `json:"purchase_date"`
+	WarrantyMonths int    `json:"warranty_months"`
+	IsPrivate      bool   `json:"is_private"`
+	date           time.Time
+}
+
+// Gelen fişi okur ve denetler. Sorun varsa cevabı kendisi yazar.
+func readReceipt(w http.ResponseWriter, r *http.Request) (receiptInput, bool) {
+	var in receiptInput
 	if !readJSON(w, r, &in) {
-		return
+		return in, false
 	}
 
 	in.Product = strings.TrimSpace(in.Product)
 	in.Store = strings.TrimSpace(in.Store)
 	date, dateErr := time.Parse("2006-01-02", in.PurchaseDate)
+	in.date = date
 	problem := ""
 	switch {
 	case in.Product == "" || utf8.RuneCountInString(in.Product) > 100:
@@ -88,21 +92,52 @@ func (s *Server) addReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
+		return in, false
+	}
+	return in, true
+}
+
+// POST /homes/{id}/receipts
+func (s *Server) addReceipt(w http.ResponseWriter, r *http.Request) {
+	in, ok := readReceipt(w, r)
+	if !ok {
 		return
 	}
-
 	var id string
 	err := s.db.QueryRow(r.Context(),
 		`INSERT INTO receipts
 		     (home_id, created_by, product, store, amount_kurus, purchase_date, warranty_months, is_private)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
 		r.PathValue("id"), currentUser(r).ID, in.Product, in.Store, in.AmountKurus,
-		date, in.WarrantyMonths, in.IsPrivate).Scan(&id)
+		in.date, in.WarrantyMonths, in.IsPrivate).Scan(&id)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+// PUT /homes/{id}/receipts/{receiptID} (sadece ekleyen değiştirebilir)
+func (s *Server) updateReceipt(w http.ResponseWriter, r *http.Request) {
+	in, ok := readReceipt(w, r)
+	if !ok {
+		return
+	}
+	tag, err := s.db.Exec(r.Context(),
+		`UPDATE receipts SET product = $4, store = $5, amount_kurus = $6,
+		     purchase_date = $7, warranty_months = $8, is_private = $9
+		 WHERE home_id = $1 AND id::text = $2 AND created_by = $3`,
+		r.PathValue("id"), r.PathValue("receiptID"), currentUser(r).ID,
+		in.Product, in.Store, in.AmountKurus, in.date, in.WarrantyMonths, in.IsPrivate)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "fiş bulunamadı")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("receiptID")})
 }
 
 // DELETE /homes/{id}/receipts/{receiptID} (sadece ekleyen silebilir)

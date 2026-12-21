@@ -76,14 +76,9 @@ func (s *Server) addPantryItem(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "geçersiz barkod")
 		return
 	}
-	var expires *time.Time // Tarih girilmediyse boş kalır.
-	if in.ExpiresOn != "" {
-		date, err := time.Parse("2006-01-02", in.ExpiresOn)
-		if err != nil || date.Year() < 2000 || date.Year() > 2100 {
-			writeError(w, http.StatusBadRequest, "geçerli bir tarih gir")
-			return
-		}
-		expires = &date
+	expires, ok := readExpiry(w, in.ExpiresOn)
+	if !ok {
+		return
 	}
 
 	tx, err := s.db.Begin(r.Context())
@@ -119,6 +114,52 @@ func (s *Server) addPantryItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+}
+
+// PUT /homes/{id}/pantry/{itemID} (evdeki herkes düzeltebilir)
+func (s *Server) updatePantryItem(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name      string `json:"name"`
+		ExpiresOn string `json:"expires_on"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || utf8.RuneCountInString(in.Name) > 100 {
+		writeError(w, http.StatusBadRequest, "ürün adı 1 ile 100 karakter arasında olmalı")
+		return
+	}
+	expires, ok := readExpiry(w, in.ExpiresOn)
+	if !ok {
+		return
+	}
+	tag, err := s.db.Exec(r.Context(),
+		`UPDATE pantry_items SET name = $3, expires_on = $4
+		 WHERE home_id = $1 AND id::text = $2`,
+		r.PathValue("id"), r.PathValue("itemID"), in.Name, expires)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "ürün bulunamadı")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("itemID")})
+}
+
+// Son kullanma tarihini okur. Boşsa tarih yok demektir.
+func readExpiry(w http.ResponseWriter, text string) (*time.Time, bool) {
+	if text == "" {
+		return nil, true
+	}
+	date, err := time.Parse("2006-01-02", text)
+	if err != nil || date.Year() < 2000 || date.Year() > 2100 {
+		writeError(w, http.StatusBadRequest, "geçerli bir tarih gir")
+		return nil, false
+	}
+	return &date, true
 }
 
 // POST /homes/{id}/pantry/{itemID}/finish
