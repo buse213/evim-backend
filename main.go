@@ -32,6 +32,9 @@ func main() {
 	mux.HandleFunc("POST /auth/login", limitIP("login", 50, 15*time.Minute, s.login))
 	mux.HandleFunc("POST /auth/logout", s.requireAuth(s.logout))
 	mux.HandleFunc("GET /me", s.requireAuth(s.me))
+	mux.HandleFunc("PATCH /me", s.requireAuth(s.updateMe))
+	mux.HandleFunc("POST /me/password", s.requireAuth(limitUser("password", 5, 15*time.Minute, s.changePassword)))
+	mux.HandleFunc("POST /me/delete", s.requireAuth(limitUser("delete", 5, 15*time.Minute, s.deleteMe)))
 
 	mux.HandleFunc("POST /homes", s.requireAuth(s.createHome))
 	mux.HandleFunc("GET /homes", s.requireAuth(s.listHomes))
