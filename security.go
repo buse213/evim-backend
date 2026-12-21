@@ -115,6 +115,10 @@ func (s *Server) cleanupLoop(ctx context.Context) {
 		if _, err := s.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`); err != nil {
 			log.Println("HATA: oturum temizliği:", err)
 		}
+		// Akış 30 günü gösterir, 90 günden eskisi tutulmaz.
+		if _, err := s.db.Exec(ctx, `DELETE FROM activity WHERE created_at < now() - interval '90 days'`); err != nil {
+			log.Println("HATA: akış temizliği:", err)
+		}
 		select {
 		case <-ctx.Done():
 			return

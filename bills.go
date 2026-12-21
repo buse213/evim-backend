@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -276,5 +277,7 @@ func (s *Server) payBill(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "bill",
+		fmt.Sprintf("«%s» ödemesini yaptı (%s)", title, formatTL(in.AmountKurus)))
 	writeJSON(w, http.StatusOK, map[string]string{"next_due": next.Format("2006-01-02")})
 }

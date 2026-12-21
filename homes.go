@@ -106,6 +106,7 @@ func (s *Server) joinHome(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "bu evin zaten üyesisin")
 		return
 	}
+	s.logActivity(r, home.ID, "member", "eve katıldı")
 	writeJSON(w, http.StatusOK, home)
 }
 

@@ -114,6 +114,10 @@ func (s *Server) addReceipt(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	// "Sadece ben" fişleri akışa düşmez, başkaları görmesin.
+	if !in.IsPrivate {
+		s.logActivity(r, r.PathValue("id"), "receipt", "fiş ekledi: "+in.Product)
+	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 

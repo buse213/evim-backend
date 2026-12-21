@@ -169,3 +169,16 @@ CREATE TABLE IF NOT EXISTS chore_log (
 );
 
 CREATE INDEX IF NOT EXISTS chore_log_chore_idx ON chore_log (chore_id, done_at);
+
+-- Son olanlar akışı: evde kim ne yaptı. Yapanın adı okunurken eklenir,
+-- böylece adını değiştiren biri eski kayıtlarda da yeni adıyla görünür.
+CREATE TABLE IF NOT EXISTS activity (
+    id         BIGSERIAL PRIMARY KEY,
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    user_id    UUID NOT NULL REFERENCES users(id),
+    kind       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS activity_home_idx ON activity (home_id, created_at DESC);

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -255,6 +256,8 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "expense",
+		fmt.Sprintf("%s «%s» masrafı ekledi", formatTL(in.AmountKurus), in.Title))
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -324,6 +327,8 @@ func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "expense",
+		fmt.Sprintf("«%s» masrafını düzenledi (%s)", in.Title, formatTL(in.AmountKurus)))
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
@@ -339,8 +344,9 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 	if !findMyExpense(w, r, tx) {
 		return
 	}
-	_, err = tx.Exec(r.Context(),
-		`DELETE FROM expenses WHERE id::text = $1`, r.PathValue("expenseID"))
+	var title string
+	err = tx.QueryRow(r.Context(),
+		`DELETE FROM expenses WHERE id::text = $1 RETURNING title`, r.PathValue("expenseID")).Scan(&title)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -349,6 +355,7 @@ func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "expense", "«"+title+"» masrafını sildi")
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -423,5 +430,11 @@ func (s *Server) addSettlement(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	names := map[string]string{}
+	for _, b := range balances {
+		names[b.UserID] = b.Name
+	}
+	s.logActivity(r, r.PathValue("id"), "expense",
+		fmt.Sprintf("ödeşti olarak işaretledi: %s → %s, %s", names[in.From], names[in.To], formatTL(in.AmountKurus)))
 	writeJSON(w, http.StatusCreated, map[string]bool{"settled": true})
 }

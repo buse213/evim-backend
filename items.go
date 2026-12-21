@@ -76,6 +76,7 @@ func (s *Server) addItem(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "shopping", "listeye ekledi: "+item.Name)
 	writeJSON(w, http.StatusCreated, item)
 }
 
@@ -117,6 +118,9 @@ func (s *Server) updateItem(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		serverError(w, err)
 		return
+	}
+	if in.Done != nil && *in.Done {
+		s.logActivity(r, r.PathValue("id"), "shopping", "aldı: "+item.Name)
 	}
 	writeJSON(w, http.StatusOK, item)
 }

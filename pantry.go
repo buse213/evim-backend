@@ -113,6 +113,7 @@ func (s *Server) addPantryItem(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "pantry", "dolaba ekledi: "+in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -210,5 +211,6 @@ func (s *Server) finishPantryItem(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "pantry", "bitti olarak işaretledi: "+name)
 	writeJSON(w, http.StatusOK, map[string]bool{"finished": true})
 }

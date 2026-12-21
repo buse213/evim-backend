@@ -79,6 +79,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /scanner/pair", limitIP("pair", 10, 15*time.Minute, s.pairScanner))
 	mux.HandleFunc("POST /scanner/report", s.reportDevices)
 
+	mux.HandleFunc("GET /homes/{id}/activity", s.requireMember(s.listActivity))
+
 	mux.HandleFunc("GET /homes/{id}/live", s.requireMember(s.live))
 
 	return mux

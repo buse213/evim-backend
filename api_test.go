@@ -560,3 +560,36 @@ func TestExpenseMonths(t *testing.T) {
 		t.Fatalf("ay toplamları yanlış: %+v", months)
 	}
 }
+
+func TestActivityFeed(t *testing.T) {
+	buse, ayse := newUser(t, "Buse"), newUser(t, "Ayşe")
+	home := newHome(buse, ayse)
+	base := "/homes/" + home
+
+	var item Item
+	buse.must("POST", base+"/items", map[string]string{"name": "Süt"}, http.StatusCreated, &item)
+	ayse.must("PATCH", base+"/items/"+item.ID, map[string]bool{"done": true}, http.StatusOK)
+	ayse.must("POST", base+"/expenses", expense("Market", 25000, ayse, buse, ayse), http.StatusCreated)
+	ayse.must("POST", base+"/receipts", map[string]any{"product": "Gizli ütü", "purchase_date": "2026-12-01",
+		"warranty_months": 24, "is_private": true}, http.StatusCreated)
+	buse.must("PATCH", "/me", map[string]string{"name": "Busecik"}, http.StatusOK)
+
+	var feed []Activity
+	ayse.must("GET", base+"/activity", nil, http.StatusOK, &feed)
+	got := []string{}
+	for _, a := range feed {
+		got = append(got, a.UserName+" "+a.Text)
+	}
+	want := []string{
+		"Ayşe 250,00 TL «Market» masrafı ekledi",
+		"Ayşe aldı: Süt",
+		"Busecik listeye ekledi: Süt", // Ad değişince eski kayıtta da yeni ad.
+		"Ayşe eve katıldı",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("akış yanlış (gizli fiş görünmemeli):\n%s", strings.Join(got, "\n"))
+	}
+
+	yabanci := newUser(t, "Yabancı")
+	yabanci.fails("GET", base+"/activity", nil, http.StatusNotFound, "ev bulunamadı")
+}

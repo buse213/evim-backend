@@ -158,6 +158,13 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request, userID str
 		serverError(w, err)
 		return
 	}
+	switch {
+	case result == "ev silindi": // Akış da evle birlikte silindi.
+	case self:
+		s.logActivity(r, homeID, "member", "evden ayrıldı")
+	default:
+		s.logActivity(r, homeID, "member", "evden çıkardı: "+name)
+	}
 	hub.notify(homeID)
 	writeJSON(w, http.StatusOK, map[string]string{"result": result})
 }

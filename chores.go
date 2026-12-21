@@ -154,6 +154,7 @@ func (s *Server) addChore(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "chore", "yeni ev işi ekledi: "+in.Title)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -208,11 +209,12 @@ func (s *Server) doneChore(w http.ResponseWriter, r *http.Request) {
 	// FOR UPDATE: iki kişi aynı anda basarsa ikincisi bekler.
 	// Aynı kişi 10 dakika içinde ikinci kez basarsa sayılmaz (yanlışlıkla basma).
 	var recent bool
+	var title string
 	err = tx.QueryRow(r.Context(),
 		`SELECT EXISTS (SELECT 1 FROM chore_log l WHERE l.chore_id = c.id
-		     AND l.done_by = $3 AND l.done_at > now() - interval '10 minutes')
+		     AND l.done_by = $3 AND l.done_at > now() - interval '10 minutes'), c.title
 		 FROM chores c WHERE c.home_id = $1 AND c.id::text = $2 FOR UPDATE`,
-		r.PathValue("id"), r.PathValue("choreID"), currentUser(r).ID).Scan(&recent)
+		r.PathValue("id"), r.PathValue("choreID"), currentUser(r).ID).Scan(&recent, &title)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "iş bulunamadı")
 		return
@@ -245,5 +247,6 @@ func (s *Server) doneChore(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.logActivity(r, r.PathValue("id"), "chore", "yaptı: "+title)
 	writeJSON(w, http.StatusOK, map[string]bool{"done": true})
 }
