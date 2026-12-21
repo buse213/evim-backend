@@ -524,3 +524,39 @@ func TestShoppingToExpense(t *testing.T) {
 		t.Fatalf("liste boşalmalıydı: %+v", items)
 	}
 }
+
+func TestExpenseMonths(t *testing.T) {
+	buse := newUser(t, "Buse")
+	home := newHome(buse)
+	path := "/homes/" + home + "/expenses"
+
+	add := func(day string, amount int64) {
+		e := expense("Market", amount, buse, buse)
+		e["spent_on"] = day
+		buse.must("POST", path, e, http.StatusCreated)
+	}
+	add("2026-10-31", 1000)
+	add("2026-11-01", 2000)
+	add("2026-11-30", 3000)
+	add("2026-12-01", 4000)
+
+	var expenses []Expense
+	buse.must("GET", path+"?month=2026-11", nil, http.StatusOK, &expenses)
+	if len(expenses) != 2 || expenses[0].SpentOn != "2026-11-30" || expenses[1].SpentOn != "2026-11-01" {
+		t.Fatalf("sadece kasımın iki masrafı gelmeliydi: %+v", expenses)
+	}
+	buse.must("GET", path, nil, http.StatusOK, &expenses)
+	if len(expenses) != 4 {
+		t.Fatalf("ay verilmezse hepsi gelmeli: %d", len(expenses))
+	}
+	buse.fails("GET", path+"?month=kasim", nil, http.StatusBadRequest, "biçiminde")
+
+	var months []struct {
+		Month string `json:"month"`
+		Total int64  `json:"total_kurus"`
+	}
+	buse.must("GET", path+"/months", nil, http.StatusOK, &months)
+	if len(months) != 3 || months[0].Month != "2026-12" || months[1].Total != 5000 || months[2].Total != 1000 {
+		t.Fatalf("ay toplamları yanlış: %+v", months)
+	}
+}

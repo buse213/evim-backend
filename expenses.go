@@ -71,7 +71,18 @@ func homeBalances(ctx context.Context, db querier, homeID string) ([]Balance, er
 }
 
 // GET /homes/{id}/expenses
+// ?month=2026-12 verilirse sadece o ayın masrafları gelir.
 func (s *Server) listExpenses(w http.ResponseWriter, r *http.Request) {
+	var month *time.Time
+	if text := r.URL.Query().Get("month"); text != "" {
+		start, err := time.Parse("2006-01", text)
+		if err != nil || start.Year() < 2000 || start.Year() > 2100 {
+			writeError(w, http.StatusBadRequest, "ay 2026-12 biçiminde olmalı")
+			return
+		}
+		month = &start
+	}
+
 	rows, err := s.db.Query(r.Context(),
 		`SELECT e.id, e.title, e.category, e.amount_kurus, e.spent_on::text, p.name,
 		     ARRAY(SELECT u.name FROM expense_shares s JOIN users u ON u.id = s.user_id
@@ -85,8 +96,9 @@ func (s *Server) listExpenses(w http.ResponseWriter, r *http.Request) {
 		     `+lockedExpense+`
 		 FROM expenses e JOIN users p ON p.id = e.paid_by
 		 WHERE e.home_id = $1
+		   AND ($3::date IS NULL OR (e.spent_on >= $3 AND e.spent_on < $3::date + interval '1 month'))
 		 ORDER BY e.spent_on DESC, e.created_at DESC LIMIT 500`,
-		r.PathValue("id"), currentUser(r).ID)
+		r.PathValue("id"), currentUser(r).ID, month)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -97,6 +109,29 @@ func (s *Server) listExpenses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, expenses)
+}
+
+// GET /homes/{id}/expenses/months
+// Son 24 ayın toplamları, en yenisi önce: [{"month": "2026-12", "total_kurus": 125000}]
+func (s *Server) expenseMonths(w http.ResponseWriter, r *http.Request) {
+	type monthTotal struct {
+		Month string `json:"month"`
+		Total int64  `json:"total_kurus"`
+	}
+	rows, err := s.db.Query(r.Context(),
+		`SELECT to_char(spent_on, 'YYYY-MM') AS month, sum(amount_kurus)::bigint
+		 FROM expenses WHERE home_id = $1
+		 GROUP BY month ORDER BY month DESC LIMIT 24`, r.PathValue("id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	months, err := pgx.CollectRows(rows, pgx.RowToStructByPos[monthTotal])
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, months)
 }
 
 // Masraftaki biri (ödeyen ya da bölüşen) artık evde değil mi?
