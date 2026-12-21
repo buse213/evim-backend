@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,6 +26,19 @@ type Expense struct {
 	SharedWith  []string `json:"shared_with"`
 	MyShare     int64    `json:"my_share_kurus"`
 	IsMine      bool     `json:"is_mine"`
+	PaidByID    string   `json:"paid_by_id"`
+	SharedIDs   []string `json:"participant_ids"`
+	Locked      bool     `json:"locked"` // İçindeki biri evden ayrıldıysa değiştirilemez.
+}
+
+type expenseInput struct {
+	Title        string   `json:"title"`
+	Category     string   `json:"category"`
+	AmountKurus  int64    `json:"amount_kurus"`
+	SpentOn      string   `json:"spent_on"`
+	PaidBy       string   `json:"paid_by"`
+	Participants []string `json:"participants"`
+	date         time.Time
 }
 
 // pgx.Tx ve pgxpool.Pool'un ortak kısmı.
@@ -62,7 +76,11 @@ func (s *Server) listExpenses(w http.ResponseWriter, r *http.Request) {
 		         WHERE s.expense_id = e.id ORDER BY u.name),
 		     COALESCE((SELECT s.share_kurus FROM expense_shares s
 		         WHERE s.expense_id = e.id AND s.user_id = $2), 0),
-		     e.created_by = $2
+		     e.created_by = $2,
+		     e.paid_by::text,
+		     ARRAY(SELECT s.user_id::text FROM expense_shares s
+		         WHERE s.expense_id = e.id ORDER BY s.user_id),
+		     `+lockedExpense+`
 		 FROM expenses e JOIN users p ON p.id = e.paid_by
 		 WHERE e.home_id = $1
 		 ORDER BY e.spent_on DESC, e.created_at DESC LIMIT 500`,
@@ -79,24 +97,27 @@ func (s *Server) listExpenses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, expenses)
 }
 
-// POST /homes/{id}/expenses
-func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Title        string   `json:"title"`
-		Category     string   `json:"category"`
-		AmountKurus  int64    `json:"amount_kurus"`
-		SpentOn      string   `json:"spent_on"`
-		PaidBy       string   `json:"paid_by"`
-		Participants []string `json:"participants"`
-	}
+// Masraftaki biri (ödeyen ya da bölüşen) artık evde değil mi?
+// Öyleyse masraf silinir ya da değişirse kalanların hesabı tutmaz.
+const lockedExpense = `EXISTS (
+    SELECT 1 FROM (
+        SELECT e.paid_by AS user_id
+        UNION SELECT s.user_id FROM expense_shares s WHERE s.expense_id = e.id
+    ) p
+    WHERE p.user_id NOT IN (SELECT m.user_id FROM home_members m WHERE m.home_id = e.home_id))`
+
+// Gelen masrafı okur ve denetler. Sorun varsa cevabı kendisi yazar.
+func readExpense(w http.ResponseWriter, r *http.Request) (expenseInput, bool) {
+	var in expenseInput
 	if !readJSON(w, r, &in) {
-		return
+		return in, false
 	}
 
 	in.Title = strings.TrimSpace(in.Title)
 	slices.Sort(in.Participants)
 	in.Participants = slices.Compact(in.Participants) // Aynı kişi iki kez sayılmasın.
 	date, dateErr := time.Parse("2006-01-02", in.SpentOn)
+	in.date = date
 	problem := ""
 	switch {
 	case in.Title == "" || utf8.RuneCountInString(in.Title) > 100:
@@ -112,6 +133,44 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 	}
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
+		return in, false
+	}
+	return in, true
+}
+
+// Ödeyen ve bölüşenler bu evde mi? Evi kilitledikten sonra çağrılmalı.
+func checkPeople(w http.ResponseWriter, r *http.Request, tx pgx.Tx, in expenseInput) bool {
+	members, err := memberIDs(r.Context(), tx, r.PathValue("id"))
+	if err != nil {
+		serverError(w, err)
+		return false
+	}
+	for _, person := range append([]string{in.PaidBy}, in.Participants...) {
+		if !slices.Contains(members, person) {
+			writeError(w, http.StatusBadRequest, "seçilen kişi bu evde değil")
+			return false
+		}
+	}
+	return true
+}
+
+// Tutarı bölüşenlere eşit dağıtır.
+func saveShares(r *http.Request, tx pgx.Tx, expenseID string, in expenseInput) error {
+	for i, share := range splitEqually(in.AmountKurus, len(in.Participants)) {
+		_, err := tx.Exec(r.Context(),
+			`INSERT INTO expense_shares (expense_id, user_id, share_kurus) VALUES ($1, $2, $3)`,
+			expenseID, in.Participants[i], share)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// POST /homes/{id}/expenses
+func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
+	in, ok := readExpense(w, r)
+	if !ok {
 		return
 	}
 
@@ -127,24 +186,8 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-
-	// Ödeyen ve bölüşen herkes bu evin üyesi olmalı.
-	rows, err := tx.Query(r.Context(),
-		`SELECT user_id::text FROM home_members WHERE home_id = $1`, r.PathValue("id"))
-	if err != nil {
-		serverError(w, err)
+	if !checkPeople(w, r, tx, in) {
 		return
-	}
-	members, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	for _, person := range append([]string{in.PaidBy}, in.Participants...) {
-		if !slices.Contains(members, person) {
-			writeError(w, http.StatusBadRequest, "seçilen kişi bu evde değil")
-			return
-		}
 	}
 
 	var id string
@@ -152,19 +195,14 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 		`INSERT INTO expenses (home_id, title, category, amount_kurus, paid_by, created_by, spent_on)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
 		r.PathValue("id"), in.Title, in.Category, in.AmountKurus, in.PaidBy,
-		currentUser(r).ID, date).Scan(&id)
+		currentUser(r).ID, in.date).Scan(&id)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	for i, share := range splitEqually(in.AmountKurus, len(in.Participants)) {
-		_, err = tx.Exec(r.Context(),
-			`INSERT INTO expense_shares (expense_id, user_id, share_kurus) VALUES ($1, $2, $3)`,
-			id, in.Participants[i], share)
-		if err != nil {
-			serverError(w, err)
-			return
-		}
+	if err := saveShares(r, tx, id, in); err != nil {
+		serverError(w, err)
+		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		serverError(w, err)
@@ -173,17 +211,95 @@ func (s *Server) addExpense(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
-// DELETE /homes/{id}/expenses/{expenseID} (sadece ekleyen silebilir)
-func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
-	tag, err := s.db.Exec(r.Context(),
-		`DELETE FROM expenses WHERE home_id = $1 AND id::text = $2 AND created_by = $3`,
-		r.PathValue("id"), r.PathValue("expenseID"), currentUser(r).ID)
+// Değiştirilecek ya da silinecek masrafı kilitleyip bulur.
+// Sadece ekleyen dokunabilir. Sorun varsa cevabı kendisi yazar.
+func findMyExpense(w http.ResponseWriter, r *http.Request, tx pgx.Tx) bool {
+	if err := lockHome(r.Context(), tx, r.PathValue("id"), false); err != nil {
+		serverError(w, err)
+		return false
+	}
+	var locked bool
+	err := tx.QueryRow(r.Context(),
+		`SELECT `+lockedExpense+` FROM expenses e
+		 WHERE e.home_id = $1 AND e.id::text = $2 AND e.created_by = $3 FOR UPDATE`,
+		r.PathValue("id"), r.PathValue("expenseID"), currentUser(r).ID).Scan(&locked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "masraf bulunamadı")
+		return false
+	}
+	if err != nil {
+		serverError(w, err)
+		return false
+	}
+	if locked {
+		writeError(w, http.StatusConflict, "bu masraftaki biri evden ayrıldı, değiştirilemez")
+		return false
+	}
+	return true
+}
+
+// PUT /homes/{id}/expenses/{expenseID} (sadece ekleyen değiştirebilir)
+func (s *Server) updateExpense(w http.ResponseWriter, r *http.Request) {
+	in, ok := readExpense(w, r)
+	if !ok {
+		return
+	}
+
+	tx, err := s.db.Begin(r.Context())
 	if err != nil {
 		serverError(w, err)
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "masraf bulunamadı")
+	defer tx.Rollback(r.Context())
+
+	if !findMyExpense(w, r, tx) || !checkPeople(w, r, tx, in) {
+		return
+	}
+	id := r.PathValue("expenseID")
+	_, err = tx.Exec(r.Context(),
+		`UPDATE expenses SET title = $2, category = $3, amount_kurus = $4, paid_by = $5, spent_on = $6
+		 WHERE id::text = $1`,
+		id, in.Title, in.Category, in.AmountKurus, in.PaidBy, in.date)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	// Paylar baştan hesaplanır.
+	if _, err := tx.Exec(r.Context(), `DELETE FROM expense_shares WHERE expense_id::text = $1`, id); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := saveShares(r, tx, id, in); err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		serverError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+// DELETE /homes/{id}/expenses/{expenseID} (sadece ekleyen silebilir)
+func (s *Server) deleteExpense(w http.ResponseWriter, r *http.Request) {
+	tx, err := s.db.Begin(r.Context())
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback(r.Context())
+
+	if !findMyExpense(w, r, tx) {
+		return
+	}
+	_, err = tx.Exec(r.Context(),
+		`DELETE FROM expenses WHERE id::text = $1`, r.PathValue("expenseID"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		serverError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})

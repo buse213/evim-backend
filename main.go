@@ -62,12 +62,14 @@ func main() {
 
 	mux.HandleFunc("GET /homes/{id}/expenses", s.requireMember(s.listExpenses))
 	mux.HandleFunc("POST /homes/{id}/expenses", s.requireMember(notifyAfter(s.addExpense)))
+	mux.HandleFunc("PUT /homes/{id}/expenses/{expenseID}", s.requireMember(notifyAfter(s.updateExpense)))
 	mux.HandleFunc("DELETE /homes/{id}/expenses/{expenseID}", s.requireMember(notifyAfter(s.deleteExpense)))
 	mux.HandleFunc("GET /homes/{id}/balances", s.requireMember(s.getBalances))
 	mux.HandleFunc("POST /homes/{id}/settlements", s.requireMember(notifyAfter(s.addSettlement)))
 
 	mux.HandleFunc("GET /homes/{id}/bills", s.requireMember(s.listBills))
 	mux.HandleFunc("POST /homes/{id}/bills", s.requireMember(notifyAfter(s.addBill)))
+	mux.HandleFunc("PUT /homes/{id}/bills/{billID}", s.requireMember(notifyAfter(s.updateBill)))
 	mux.HandleFunc("DELETE /homes/{id}/bills/{billID}", s.requireMember(notifyAfter(s.deleteBill)))
 	mux.HandleFunc("POST /homes/{id}/bills/{billID}/pay", s.requireMember(notifyAfter(s.payBill)))
 

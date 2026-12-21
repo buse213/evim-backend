@@ -20,8 +20,23 @@ type Bill struct {
 	PeriodMonths int      `json:"period_months"`
 	NextDue      string   `json:"next_due"`
 	SharedWith   []string `json:"shared_with"` // Boşsa evdeki herkes.
-	IsMine       bool     `json:"is_mine"`
+	IsMine       bool     `json:"is_mine"`     // Ekleyen ya da ev sahibiyse değiştirebilir.
+	SharedIDs    []string `json:"participant_ids"`
 }
+
+type billInput struct {
+	Title        string   `json:"title"`
+	Category     string   `json:"category"`
+	AmountKurus  *int64   `json:"amount_kurus"`
+	PeriodMonths int      `json:"period_months"`
+	NextDue      string   `json:"next_due"`
+	Participants []string `json:"participants"`
+	due          time.Time
+}
+
+// Ödemeyi ekleyen ya da ev sahibi mi?
+const canEditBill = `(b.created_by = $2 OR EXISTS (SELECT 1 FROM home_members m
+    WHERE m.home_id = b.home_id AND m.user_id = $2 AND m.role = 'owner'))`
 
 // Evdeki herkesin kimliği.
 func memberIDs(ctx context.Context, db querier, homeID string) ([]string, error) {
@@ -46,7 +61,8 @@ func (s *Server) listBills(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(),
 		`SELECT b.id, b.title, b.category, b.amount_kurus, b.period_months, b.next_due::text,
 		     ARRAY(SELECT u.name FROM users u WHERE u.id = ANY(b.participants) ORDER BY u.name),
-		     b.created_by = $2
+		     `+canEditBill+`,
+		     b.participants::text[]
 		 FROM bills b WHERE b.home_id = $1 ORDER BY b.next_due, b.created_at`,
 		r.PathValue("id"), currentUser(r).ID)
 	if err != nil {
@@ -61,22 +77,17 @@ func (s *Server) listBills(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, bills)
 }
 
-// POST /homes/{id}/bills
-func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Title        string   `json:"title"`
-		Category     string   `json:"category"`
-		AmountKurus  *int64   `json:"amount_kurus"`
-		PeriodMonths int      `json:"period_months"`
-		NextDue      string   `json:"next_due"`
-		Participants []string `json:"participants"`
-	}
+// Gelen ödemeyi okur ve denetler. Bölüşenler evin üyesi olmalı.
+// Sorun varsa cevabı kendisi yazar.
+func (s *Server) readBill(w http.ResponseWriter, r *http.Request) (billInput, bool) {
+	var in billInput
 	if !readJSON(w, r, &in) {
-		return
+		return in, false
 	}
 
 	in.Title = strings.TrimSpace(in.Title)
 	due, dueErr := time.Parse("2006-01-02", in.NextDue)
+	in.due = due
 	problem := ""
 	switch {
 	case in.Title == "" || utf8.RuneCountInString(in.Title) > 100:
@@ -92,13 +103,19 @@ func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
 	}
 	if problem != "" {
 		writeError(w, http.StatusBadRequest, problem)
-		return
+		return in, false
 	}
 
 	members, err := memberIDs(r.Context(), s.db, r.PathValue("id"))
 	if err != nil {
 		serverError(w, err)
-		return
+		return in, false
+	}
+	for _, person := range in.Participants {
+		if !slices.Contains(members, person) {
+			writeError(w, http.StatusBadRequest, "seçilen kişi bu evde değil")
+			return in, false
+		}
 	}
 	participants := []string{}
 	for _, member := range members { // Aynı kişi iki kez yazılsa da bir kez sayılır.
@@ -106,19 +123,22 @@ func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
 			participants = append(participants, member)
 		}
 	}
-	for _, person := range in.Participants {
-		if !slices.Contains(members, person) {
-			writeError(w, http.StatusBadRequest, "seçilen kişi bu evde değil")
-			return
-		}
-	}
+	in.Participants = participants
+	return in, true
+}
 
+// POST /homes/{id}/bills
+func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
+	in, ok := s.readBill(w, r)
+	if !ok {
+		return
+	}
 	var id string
-	err = s.db.QueryRow(r.Context(),
+	err := s.db.QueryRow(r.Context(),
 		`INSERT INTO bills (home_id, title, category, amount_kurus, period_months, due_day, next_due, created_by, participants)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::text[]::uuid[]) RETURNING id`,
 		r.PathValue("id"), in.Title, in.Category, in.AmountKurus, in.PeriodMonths,
-		due.Day(), due, currentUser(r).ID, participants).Scan(&id)
+		in.due.Day(), in.due, currentUser(r).ID, in.Participants).Scan(&id)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -126,11 +146,35 @@ func (s *Server) addBill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
-// DELETE /homes/{id}/bills/{billID} (sadece ekleyen silebilir)
+// PUT /homes/{id}/bills/{billID} (ekleyen ya da ev sahibi)
+func (s *Server) updateBill(w http.ResponseWriter, r *http.Request) {
+	in, ok := s.readBill(w, r)
+	if !ok {
+		return
+	}
+	tag, err := s.db.Exec(r.Context(),
+		`UPDATE bills b SET title = $4, category = $5, amount_kurus = $6, period_months = $7,
+		     due_day = $8, next_due = $9, participants = $10::text[]::uuid[]
+		 WHERE b.home_id = $1 AND b.id::text = $3 AND `+canEditBill,
+		r.PathValue("id"), currentUser(r).ID, r.PathValue("billID"),
+		in.Title, in.Category, in.AmountKurus, in.PeriodMonths,
+		in.due.Day(), in.due, in.Participants)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "ödeme bulunamadı")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": r.PathValue("billID")})
+}
+
+// DELETE /homes/{id}/bills/{billID} (ekleyen ya da ev sahibi)
 func (s *Server) deleteBill(w http.ResponseWriter, r *http.Request) {
 	tag, err := s.db.Exec(r.Context(),
-		`DELETE FROM bills WHERE home_id = $1 AND id::text = $2 AND created_by = $3`,
-		r.PathValue("id"), r.PathValue("billID"), currentUser(r).ID)
+		`DELETE FROM bills b WHERE b.home_id = $1 AND b.id::text = $3 AND `+canEditBill,
+		r.PathValue("id"), currentUser(r).ID, r.PathValue("billID"))
 	if err != nil {
 		serverError(w, err)
 		return
