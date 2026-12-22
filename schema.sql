@@ -182,3 +182,18 @@ CREATE TABLE IF NOT EXISTS activity (
 );
 
 CREATE INDEX IF NOT EXISTS activity_home_idx ON activity (home_id, created_at DESC);
+
+-- Ev panosu: Wi-Fi şifresi, kombi kodu, ev kuralları gibi ortak notlar.
+CREATE TABLE IF NOT EXISTS notes (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    home_id    UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    updated_by UUID NOT NULL REFERENCES users(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS notes_home_idx ON notes (home_id);
+
+-- Notu kimler görebilir? Boşsa evdeki herkes. Doluysa sadece bu kişiler.
+ALTER TABLE notes ADD COLUMN IF NOT EXISTS visible_to UUID[] NOT NULL DEFAULT '{}';

@@ -593,3 +593,94 @@ func TestActivityFeed(t *testing.T) {
 	yabanci := newUser(t, "Yabancı")
 	yabanci.fails("GET", base+"/activity", nil, http.StatusNotFound, "ev bulunamadı")
 }
+
+func TestNotes(t *testing.T) {
+	buse, ayse, yabanci := newUser(t, "Buse"), newUser(t, "Ayşe"), newUser(t, "Yabancı")
+	home := newHome(buse, ayse)
+	base := "/homes/" + home + "/notes"
+
+	var created map[string]string
+	buse.must("POST", base, map[string]string{"title": " Wi-Fi ", "body": "Ev_Agi / gizli-sifre-123"},
+		http.StatusCreated, &created)
+	note := base + "/" + idOf(t, created)
+	buse.fails("POST", base, map[string]string{"title": "Boş", "body": "  "}, http.StatusBadRequest, "not 1 ile")
+
+	// Evdeki herkes düzenler, yabancı göremez.
+	ayse.must("PUT", note, map[string]string{"title": "Wi-Fi", "body": "Ev_Agi / yeni-sifre-456"}, http.StatusOK)
+	yabanci.fails("GET", base, nil, http.StatusNotFound, "ev bulunamadı")
+	yabanci.fails("PUT", note, map[string]string{"title": "x", "body": "x"}, http.StatusNotFound, "ev bulunamadı")
+
+	var notes []Note
+	buse.must("GET", base, nil, http.StatusOK, &notes)
+	if len(notes) != 1 || notes[0].Title != "Wi-Fi" || notes[0].UpdatedBy != "Ayşe" {
+		t.Fatalf("not yanlış: %+v", notes)
+	}
+
+	// Şifre akışta görünmemeli.
+	var feed []Activity
+	buse.must("GET", "/homes/"+home+"/activity", nil, http.StatusOK, &feed)
+	for _, a := range feed {
+		if strings.Contains(a.Text, "sifre") {
+			t.Fatalf("not içeriği akışa düşmemeli: %q", a.Text)
+		}
+	}
+
+	ayse.must("DELETE", note, nil, http.StatusOK)
+	ayse.fails("DELETE", note, nil, http.StatusNotFound, "bulunamadı")
+}
+
+func TestPrivateNotes(t *testing.T) {
+	buse, ayse, can := newUser(t, "Buse"), newUser(t, "Ayşe"), newUser(t, "Can")
+	home := newHome(buse, ayse, can)
+	base := "/homes/" + home + "/notes"
+
+	titles := func(u *user) []string {
+		u.t.Helper()
+		var notes []Note
+		u.must("GET", base, nil, http.StatusOK, &notes)
+		out := []string{}
+		for _, n := range notes {
+			out = append(out, n.Title)
+		}
+		return out
+	}
+
+	// Buse sadece Ayşe'yi seçse de kendisi de görür.
+	var created map[string]string
+	buse.must("POST", base, map[string]any{"title": "Banka", "body": "gizli", "visible_to": []string{ayse.id}},
+		http.StatusCreated, &created)
+	gizli := base + "/" + idOf(t, created)
+	buse.must("POST", base, map[string]any{"title": "Wi-Fi", "body": "herkese"}, http.StatusCreated)
+	yabanci := newUser(t, "Yabancı")
+	buse.fails("POST", base, map[string]any{"title": "x", "body": "x", "visible_to": []string{yabanci.id}},
+		http.StatusBadRequest, "bu evde değil")
+
+	if got := strings.Join(titles(can), ","); got != "Wi-Fi" {
+		t.Fatalf("Can gizli notu görmemeli: %s", got)
+	}
+	if got := strings.Join(titles(ayse), ","); got != "Banka,Wi-Fi" {
+		t.Fatalf("Ayşe ikisini de görmeli: %s", got)
+	}
+
+	// Göremeyen düzenleyemez ve silemez. Gizli notun başlığı akışa düşmez.
+	can.fails("PUT", gizli, map[string]string{"title": "x", "body": "x"}, http.StatusNotFound, "bulunamadı")
+	can.fails("DELETE", gizli, nil, http.StatusNotFound, "bulunamadı")
+	var feed []Activity
+	can.must("GET", "/homes/"+home+"/activity", nil, http.StatusOK, &feed)
+	for _, a := range feed {
+		if strings.Contains(a.Text, "Banka") {
+			t.Fatalf("gizli notun başlığı akışta: %q", a.Text)
+		}
+	}
+
+	// Görenlerden biri ayrılınca listeden çıkar. Kimse kalmazsa not herkese
+	// açılmaz, silinir.
+	buse.must("POST", "/homes/"+home+"/leave", nil, http.StatusOK)
+	if got := strings.Join(titles(can), ","); got != "Wi-Fi" {
+		t.Fatalf("Buse ayrılınca not Can'e açılmamalı: %s", got)
+	}
+	ayse.must("POST", "/homes/"+home+"/leave", nil, http.StatusOK)
+	if got := strings.Join(titles(can), ","); got != "Wi-Fi" {
+		t.Fatalf("son gören de ayrılınca not silinmeli, açılmamalı: %s", got)
+	}
+}

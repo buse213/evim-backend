@@ -120,6 +120,11 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request, userID str
 		`DELETE FROM bills WHERE home_id = $1 AND participants = ARRAY[$2::uuid]`,
 		`UPDATE bills SET participants = array_remove(participants, $2::uuid)
 		 WHERE home_id = $1 AND $2::uuid = ANY(participants)`,
+		// Sadece onun görebildiği notlar silinir. Liste boşalırsa not
+		// herkese açılırdı, bu yüzden silmek şart.
+		`DELETE FROM notes WHERE home_id = $1 AND visible_to = ARRAY[$2::uuid]`,
+		`UPDATE notes SET visible_to = array_remove(visible_to, $2::uuid)
+		 WHERE home_id = $1 AND $2::uuid = ANY(visible_to)`,
 		// Ev işlerinin sırasından çıkarılır. Sırada tek oysa iş silinir.
 		`DELETE FROM chores WHERE home_id = $1 AND rotation = ARRAY[$2::uuid]`,
 		`UPDATE chores SET rotation = array_remove(rotation, $2::uuid)
