@@ -55,6 +55,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /homes/{id}/expenses", s.requireMember(s.listExpenses))
 	mux.HandleFunc("POST /homes/{id}/expenses", s.requireMember(notifyAfter(s.addExpense)))
 	mux.HandleFunc("GET /homes/{id}/expenses/months", s.requireMember(s.expenseMonths))
+	mux.HandleFunc("GET /homes/{id}/budgets", s.requireMember(s.listBudgets))
+	mux.HandleFunc("PUT /homes/{id}/budgets", s.requireMember(notifyAfter(s.saveBudgets)))
 	mux.HandleFunc("PUT /homes/{id}/expenses/{expenseID}", s.requireMember(notifyAfter(s.updateExpense)))
 	mux.HandleFunc("DELETE /homes/{id}/expenses/{expenseID}", s.requireMember(notifyAfter(s.deleteExpense)))
 	mux.HandleFunc("GET /homes/{id}/balances", s.requireMember(s.getBalances))

@@ -684,3 +684,26 @@ func TestPrivateNotes(t *testing.T) {
 		t.Fatalf("son gören de ayrılınca not silinmeli, açılmamalı: %s", got)
 	}
 }
+
+func TestBudgets(t *testing.T) {
+	buse, ayse, yabanci := newUser(t, "Buse"), newUser(t, "Ayşe"), newUser(t, "Yabancı")
+	home := newHome(buse, ayse)
+	path := "/homes/" + home + "/budgets"
+
+	var budgets map[string]int64
+	buse.must("GET", path, nil, http.StatusOK, &budgets)
+	if len(budgets) != 0 {
+		t.Fatalf("başta bütçe olmamalı: %v", budgets)
+	}
+	buse.must("PUT", path, map[string]int64{"market": 300000, "fatura": 150000}, http.StatusOK)
+	buse.fails("PUT", path, map[string]int64{"uzay": 100}, http.StatusBadRequest, "kategori")
+	buse.fails("PUT", path, map[string]int64{"market": -5}, http.StatusBadRequest, "tutar")
+
+	// Ortak bütçe: Ayşe de değiştirir. Listede olmayan kalkar.
+	ayse.must("PUT", path, map[string]int64{"market": 250000}, http.StatusOK)
+	buse.must("GET", path, nil, http.StatusOK, &budgets)
+	if len(budgets) != 1 || budgets["market"] != 250000 {
+		t.Fatalf("sadece market kalmalıydı: %v", budgets)
+	}
+	yabanci.fails("GET", path, nil, http.StatusNotFound, "ev bulunamadı")
+}

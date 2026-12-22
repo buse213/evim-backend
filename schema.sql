@@ -197,3 +197,11 @@ CREATE INDEX IF NOT EXISTS notes_home_idx ON notes (home_id);
 
 -- Notu kimler görebilir? Boşsa evdeki herkes. Doluysa sadece bu kişiler.
 ALTER TABLE notes ADD COLUMN IF NOT EXISTS visible_to UUID[] NOT NULL DEFAULT '{}';
+
+-- Aylık bütçe: kategori başına evin ortak sınırı.
+CREATE TABLE IF NOT EXISTS budgets (
+    home_id     UUID NOT NULL REFERENCES homes(id) ON DELETE CASCADE,
+    category    TEXT NOT NULL,
+    limit_kurus BIGINT NOT NULL CHECK (limit_kurus > 0),
+    PRIMARY KEY (home_id, category)
+);
